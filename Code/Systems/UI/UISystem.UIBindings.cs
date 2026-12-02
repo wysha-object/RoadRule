@@ -289,6 +289,7 @@ namespace RoadRule.Systems.UI
                 }
             }
 
+            m_ObsoleteCheckSystem.LanesUpdated = true;
             m_GetLanesBinding.Update();
             return 0;
         }

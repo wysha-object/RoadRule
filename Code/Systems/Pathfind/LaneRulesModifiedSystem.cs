@@ -51,9 +51,57 @@ namespace RoadRule.Systems.Pathfind
             }
         }
 
+        [BurstCompile]
+        private struct ReprocessMarkJob : IJobChunk
+        {
+            [ReadOnly]
+            public EntityTypeHandle m_EntityType;
+
+            [ReadOnly]
+            public ComponentTypeHandle<Target> m_TargetType;
+
+            public EntityCommandBuffer.ParallelWriter m_EntityCommandBuffer;
+
+            public uint m_Frame;
+
+            [NativeDisableParallelForRestriction]
+            public NativeArray<int> m_RequestCount;
+
+            public void Execute(in ArchetypeChunk chunk, int unfilteredChunkIndex, bool useEnabledMask, in v128 chunkEnabledMask)
+            {
+                NativeArray<Entity> entityArray = chunk.GetNativeArray(m_EntityType);
+                NativeArray<Target> targetArray = chunk.GetNativeArray(ref m_TargetType);
+                for (int i = 0; i < chunk.Count; i++)
+                {
+                    var entity = entityArray[i];
+                    var target = targetArray[i];
+
+                    uint minIndex = 0;
+                    var minValue = int.MaxValue;
+                    for (int j = 0; j < m_RequestCount.Length; j++)
+                    {
+                        if (m_RequestCount[j] < minValue)
+                        {
+                            minIndex = (uint)j;
+                            minValue = m_RequestCount[j];
+                        }
+                    }
+                    Interlocked.Increment(ref ((int*)NativeArrayUnsafeUtility.GetUnsafePtr(m_RequestCount))[(int)minIndex]);
+
+                    m_EntityCommandBuffer.AddComponent(unfilteredChunkIndex, entity, new PathfindReprocessRequest { m_Frame = m_Frame + minIndex });
+                }
+            }
+        }
+
+        public ModificationEndBarrier m_ModificationEndBarrier;
+
+        public SimulationSystem m_SimulationSystem;
+
         public EntityQuery m_UpdatedLaneRulesEntityQuery;
 
         public EntityQuery m_LaneRulesEntityQuery;
+
+        public EntityQuery m_NeedMarkEntityQuery;
 
         private JobHandle m_LaneRulesMapGenerateDependency;
 
@@ -62,6 +110,8 @@ namespace RoadRule.Systems.Pathfind
         private NativeParallelHashMap<Entity, LaneRules> m_LaneRulesMap;
 
         private bool m_Loaded;
+
+        public bool LanesUpdated { get; set; }
 
         public NativeParallelHashMap<Entity, LaneRules>.ReadOnly GetLaneRulesMap()
         {
@@ -94,6 +144,8 @@ namespace RoadRule.Systems.Pathfind
         {
             base.OnCreate();
 
+            m_ModificationEndBarrier = World.GetOrCreateSystemManaged<ModificationEndBarrier>();
+            m_SimulationSystem = World.GetOrCreateSystemManaged<SimulationSystem>();
             m_UpdatedLaneRulesEntityQuery = GetEntityQuery(
                 new EntityQueryDesc
                 {
@@ -104,6 +156,13 @@ namespace RoadRule.Systems.Pathfind
             );
             m_LaneRulesEntityQuery = GetEntityQuery(
                 new EntityQueryDesc { All = [ComponentType.ReadOnly<LaneRules>()], None = [ComponentType.ReadOnly<Deleted>(), ComponentType.ReadOnly<Temp>()] }
+            );
+            m_NeedMarkEntityQuery = GetEntityQuery(
+                new EntityQueryDesc
+                {
+                    All = [ComponentType.ReadOnly<Target>(), ComponentType.ReadOnly<Car>()],
+                    None = [ComponentType.ReadOnly<Deleted>(), ComponentType.ReadOnly<Temp>(), ComponentType.ReadOnly<PathfindReprocessRequest>()],
+                }
             );
 
             m_LaneRulesMap = new NativeParallelHashMap<Entity, LaneRules>(0, Allocator.Persistent);
@@ -126,6 +185,26 @@ namespace RoadRule.Systems.Pathfind
                     Dependency
                 );
                 m_LaneRulesMapDependency = m_LaneRulesMapGenerateDependency;
+
+                if (LanesUpdated)
+                {
+                    var requestCount = new NativeArray<int>(256, Allocator.Persistent);
+                    Dependency = JobChunkExtensions.ScheduleParallel(
+                        new ReprocessMarkJob
+                        {
+                            m_EntityType = SystemAPI.GetEntityTypeHandle(),
+                            m_TargetType = SystemAPI.GetComponentTypeHandle<Target>(true),
+                            m_EntityCommandBuffer = m_ModificationEndBarrier.CreateCommandBuffer().AsParallelWriter(),
+                            m_Frame = m_SimulationSystem.frameIndex,
+                            m_RequestCount = requestCount,
+                        },
+                        m_NeedMarkEntityQuery,
+                        Dependency
+                    );
+                    m_ModificationEndBarrier.AddJobHandleForProducer(Dependency);
+                    requestCount.Dispose(Dependency);
+                    LanesUpdated = false;
+                }
 
                 Dependency = JobHandle.CombineDependencies(Dependency, m_LaneRulesMapGenerateDependency);
             }

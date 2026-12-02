@@ -1,1 +1,2 @@
 - 1.7.0f1 compatibility
+- Vehicles automatically recalculate their paths when lane rules are modified.
