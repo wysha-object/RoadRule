@@ -172,6 +172,9 @@ namespace RoadRule.Systems.Simulation
             public ComponentLookup<ObjectGeometryData> m_PrefabObjectGeometryData;
 
             [ReadOnly]
+            public ComponentLookup<CollisionVolumeData> m_PrefabCollisionVolumeData;
+
+            [ReadOnly]
             public ComponentLookup<VehicleSideEffectData> m_PrefabSideEffectData;
 
             [ReadOnly]
@@ -2357,6 +2360,7 @@ namespace RoadRule.Systems.Simulation
                         m_AreaLaneData = m_AreaLaneData,
                         m_PrefabRefData = m_PrefabRefLookup,
                         m_PrefabObjectGeometryData = m_PrefabObjectGeometryData,
+                        m_PrefabCollisionVolumeData = m_PrefabCollisionVolumeData,
                         m_PrefabLaneData = m_PrefabLaneData,
                         m_AreaNodes = m_AreaNodes,
                         m_StaticObjectSearchTree = m_StaticObjectSearchTree,
@@ -3263,6 +3267,7 @@ namespace RoadRule.Systems.Simulation
                     m_PrefabTrainData = SystemAPI.GetComponentLookup<Game.Prefabs.TrainData>(true),
                     m_PrefabBuildingData = SystemAPI.GetComponentLookup<Game.Prefabs.BuildingData>(true),
                     m_PrefabObjectGeometryData = SystemAPI.GetComponentLookup<Game.Prefabs.ObjectGeometryData>(true),
+                    m_PrefabCollisionVolumeData = SystemAPI.GetComponentLookup<CollisionVolumeData>(true),
                     m_PrefabSideEffectData = SystemAPI.GetComponentLookup<Game.Prefabs.VehicleSideEffectData>(true),
                     m_PrefabLaneData = SystemAPI.GetComponentLookup<Game.Prefabs.NetLaneData>(true),
                     m_PrefabCarLaneData = SystemAPI.GetComponentLookup<Game.Prefabs.CarLaneData>(true),

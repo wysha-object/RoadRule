@@ -148,6 +148,8 @@ namespace RoadRule.Systems.Pathfind
 
             private int2 m_AuthorizationMask;
 
+            private PathAccess m_PathAccess;
+
             private Entity m_ParkingOwner;
 
             private float m_HeuristicCostFactor;
@@ -406,6 +408,7 @@ namespace RoadRule.Systems.Pathfind
                     new int2(m_Parameters.m_Authorization1.Index, m_Parameters.m_Authorization2.Index),
                     new bool2(m_Parameters.m_Authorization1 != Entity.Null, m_Parameters.m_Authorization2 != Entity.Null)
                 );
+                m_PathAccess = m_Parameters.m_PathAccess;
                 m_ForwardMiddle = m_Forward | EdgeFlags.AllowMiddle;
                 m_BackwardMiddle = m_Backward | EdgeFlags.AllowMiddle;
                 AddEndTargets(endTargets, minCost2);
@@ -775,16 +778,16 @@ namespace RoadRule.Systems.Pathfind
                             break;
                     }
                 }
-                float4 value = pathSpecification.m_Costs.m_Value;
-                value.xyw += pathSpecification.m_Length * new float3(1f / num, yz);
-                value.y += math.select(0f, 100f, (flags & EdgeFlags.RequireAuthorization) != 0 != math.any(pathSpecification.m_AccessRequirement == m_AuthorizationMask));
-
-                bool2 x = new float2(num2, 0f) >= new float2(0f, num2);
-                x.x &= (flags & m_FreeForward) != 0;
-                x.y &= (flags & m_FreeBackward) != 0;
-                x.x |= (pathSpecification.m_Methods & m_Parameters.m_Methods) == PathMethod.Boarding;
-                value.xyz = math.select(value.xyz, 0f, math.any(x));
-                return math.dot(value, m_Parameters.m_Weights.m_Value) * math.abs(num2);
+                bool test = (pathSpecification.m_Flags & EdgeFlags.ParkPath) != 0 && (m_Parameters.m_PathfindFlags & PathfindFlags.IgnoreParkPathCosts) != 0;
+                float4 x = math.select(pathSpecification.m_Costs.m_Value, new float4(pathSpecification.m_Length * 0.2f, 0f, 0f, 0f), test);
+                x.xyw += pathSpecification.m_Length * new float3(1f / num, yz);
+                x.y += math.select(0f, 100f, (flags & EdgeFlags.RequireAuthorization) != 0 != math.any(pathSpecification.m_AccessRequirement == m_AuthorizationMask));
+                bool2 x2 = new float2(num2, 0f) >= new float2(0f, num2);
+                x2.x &= (flags & m_FreeForward) != 0;
+                x2.y &= (flags & m_FreeBackward) != 0;
+                x2.x |= (pathSpecification.m_Methods & m_Parameters.m_Methods) == PathMethod.Boarding;
+                x.xyz = math.select(x.xyz, 0f, math.any(x2));
+                return math.dot(x, m_Parameters.m_Weights.m_Value) * math.abs(num2);
             }
 
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -829,7 +832,11 @@ namespace RoadRule.Systems.Pathfind
                 {
                     pathfindItemFlags |= PathfindItemFlags.ReducedAccess;
                 }
-                float num2 = num * math.select(m_Random.NextFloat(0.5f, 1f), 1f, (m_Parameters.m_PathfindFlags & PathfindFlags.Stable) != 0);
+                bool test =
+                    (m_Parameters.m_PathfindFlags & PathfindFlags.IgnoreParkPathCosts) != 0
+                    && ((edge.m_Specification.m_Flags & EdgeFlags.ParkPath) != 0 || (edge.m_Specification.m_Methods & m_Parameters.m_Methods) == PathMethod.Boarding);
+                float falseValue = math.select(m_Random.NextFloat(0.5f, 1f), 0.5f, test);
+                float num2 = num * math.select(falseValue, 1f, (m_Parameters.m_PathfindFlags & PathfindFlags.Stable) != 0);
                 if (directions.x)
                 {
                     float2 float5 = new float2(startDelta, 1f);
@@ -1206,7 +1213,19 @@ namespace RoadRule.Systems.Pathfind
                     return true;
                 }
 
+                if ((newSpec.m_RestrictedVehicles & m_Parameters.m_VehicleTypes) != 0)
+                {
+                    return true;
+                }
                 if ((newSpec.m_Methods & m_Parameters.m_Methods) == 0 || ((itemFlags & PathfindItemFlags.SingleOnly) != 0 && (newSpec.m_Flags & EdgeFlags.SingleOnly) != 0))
+                {
+                    return true;
+                }
+                if ((newSpec.m_Flags & EdgeFlags.RequireEntryAccess) != 0 && (m_PathAccess & PathAccess.Entry) == 0)
+                {
+                    return true;
+                }
+                if ((newSpec.m_Flags & EdgeFlags.RequireExitAccess) != 0 && (m_PathAccess & PathAccess.Exit) == 0)
                 {
                     return true;
                 }
@@ -1425,9 +1444,11 @@ namespace RoadRule.Systems.Pathfind
                 };
                 if (actionData.m_StartTargets.Length == 0 || actionData.m_EndTargets.Length == 0)
                 {
+                    value.m_TargetAvailability = ((actionData.m_EndTargets.Length == 0) ? PathTargetAvailability.NoEndTargets : PathTargetAvailability.NoStartTargets);
                     actionData.m_Result.Add(in value);
                     return;
                 }
+                value.m_TargetAvailability = PathTargetAvailability.HadTargets;
                 UnsafeList<PathfindPath> unsafeList = default(UnsafeList<PathfindPath>);
                 ref UnsafeList<PathfindPath> reference = ref unsafeList;
                 reference = ref actionData.m_Path;
